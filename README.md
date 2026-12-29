@@ -25,7 +25,7 @@ same line out, on every run and on every compiler.
 
 Verified on **MLton** (`make test`) and **Poly/ML** (`make test-poly`); the
 suite produces byte-for-byte identical output across both compilers
-(185 deterministic checks).
+(193 deterministic checks).
 
 ## API
 
@@ -111,7 +111,7 @@ terminal driver needs. It understands CSI (`ESC [ …`) and SS3 (`ESC O …`)
 cursor sequences, `~`-terminated function-key codes, DEL/`0x7f`, the C0 control
 bytes, and meta (`ESC x → Alt x`). Bytes ≥ 128 pass through as `Char`, so UTF-8
 text survives byte by byte. Sequences are consumed whole: ones with no `key`
-(function keys, mouse reports, terminal replies) are dropped, and modifiers are
+(function keys, SGR mouse reports, terminal replies) are dropped, and modifiers are
 ignored (Ctrl-Right decodes as `Right`). Crucially it returns any **partial** trailing
 sequence so a reader can stitch it onto the next chunk:
 
@@ -189,14 +189,14 @@ examples/
   demo.sml         scripted key sequences through `step`
 test/
   harness.sml      shared assertion harness
-  test.sml         185-check suite (editing, history, completion, decoder)
+  test.sml         193-check suite (editing, history, completion, decoder)
   entry.sml / main.sml
 tools/polybuild    Poly/ML build wrapper
 ```
 
 ## Tests
 
-185 deterministic checks covering insertion and cursor motion, `Backspace`/
+193 deterministic checks covering insertion and cursor motion, `Backspace`/
 `Delete`, the kill-ring (`CtrlK`/`CtrlU`/`CtrlW` + `CtrlY` yank round-trip),
 word motion (`Alt-b`/`Alt-f`), history recall across multiple submits, the
 completion hook, reverse incremental search, the `render` view model, and an

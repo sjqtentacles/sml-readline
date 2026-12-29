@@ -372,10 +372,17 @@ struct
         else
           let val c1 = sub (i+1) in
             if c1 = #"[" orelse c1 = #"O" then decodeSeq i (c1 = #"[") acc
-            else if c1 = Char.chr 27 orelse Char.ord c1 >= 128
-            (* ESC before another sequence (Alt-arrow on rxvt and PuTTY) or
-               before non-ASCII text: there is no key for the combination, so
-               only the ESC is dropped *)
+            else if c1 = Char.chr 27 then
+              (* Alt-arrow on rxvt and PuTTY is ESC before a whole sequence;
+                 there is no key for that, so the first ESC is dropped.
+                 Otherwise the pair is Esc typed twice, which must not turn
+                 the next key into an Alt key. *)
+              if i + 2 >= n then (List.rev acc, leftoverFrom i)
+              else if sub (i+2) = #"[" orelse sub (i+2) = #"O" then go (i+1) acc
+              else go (i+2) (Alt c1 :: acc)
+            else if Char.ord c1 >= 128
+            (* before non-ASCII text only the ESC is dropped, so that UTF-8 is
+               not split *)
             then go (i+1) acc
             else go (i+2) (Alt c1 :: acc)
           end

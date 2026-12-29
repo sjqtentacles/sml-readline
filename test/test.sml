@@ -296,8 +296,16 @@ struct
       val () = checkDecode "control byte cuts a sequence short" (ESC ^ "[1;\r", [Enter], "")
 
       val () = checkDecode "ESC ESC[D Alt-Left" (ESC ^ ESC ^ "[D", [Left], "")
-      val () = checkDecode "ESC ESC f" (ESC ^ ESC ^ "f", [Alt #"f"], "")
-      val () = checkDecode "ESC ESC is partial" (ESC ^ ESC, [], ESC)
+      val () = checkDecode "ESC ESC OD Alt-Left (SS3)" (ESC ^ ESC ^ "OD", [Left], "")
+      val () = checkDecode "ESC ESC is partial" (ESC ^ ESC, [], ESC ^ ESC)
+      val () = checkDecode "Esc twice, then f"
+                 (ESC ^ ESC ^ "f", [Alt #"\027", Char #"f"], "")
+      val () = checkDecode "Esc twice, then Enter"
+                 (ESC ^ ESC ^ "\r", [Alt #"\027", Enter], "")
+      val () = checkDecode "Esc twice, then Left"
+                 (ESC ^ ESC ^ ESC ^ "[D", [Alt #"\027", Left], "")
+      val () = checkDecode "Esc twice, then UTF-8"
+                 (ESC ^ ESC ^ "\195\169", [Alt #"\027", Char #"\195", Char #"\169"], "")
 
       val () = checkDecode "UTF-8 e-acute" ("\195\169", [Char #"\195", Char #"\169"], "")
       val () = checkDecode "bytes 128 and 255" ("\128\255", [Char #"\128", Char #"\255"], "")
@@ -311,7 +319,7 @@ struct
         List.foldl (fn (c, (d, ks)) =>
                       let val (d', k) = Readline.feed d c in (d', ks @ k) end)
                    (Readline.decoder, []) (String.explode str)
-      val stream = "a" ^ ESC ^ "[1;5C" ^ ESC ^ ESC ^ "[D" ^ ESC ^ "[[Ab" ^ ESC ^ "[7$c"
+      val stream = "a" ^ ESC ^ "[1;5C" ^ ESC ^ ESC ^ "[D" ^ ESC ^ "[[Ab" ^ ESC ^ "[7$c" ^ ESC ^ ESC ^ "d"
                    ^ ESC ^ "[1" ^ ESC ^ "OA" ^ ESC ^ "[?1;2c\195\169" ^ ESC ^ "[3"
       val (ds, bk) = bytewise stream
       val (wk, wr) = Readline.decode stream
