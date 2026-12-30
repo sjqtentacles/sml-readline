@@ -275,6 +275,106 @@ struct
                  ("[]", keysStr (k1 @ k2))
       val () = Harness.checkString "stream feed completes to Left" ("[Left]", keysStr k3)
       val () = Harness.checkString "stream decoder drained" ("", pending d3)
+
+      (* ---------------------------------------------------------------- *)
+      val () = Harness.section "ANSI decoder: whole sequences are consumed"
+
+      val () = checkDecode "ESC[1;5C Ctrl-Right" (ESC ^ "[1;5C", [Right], "")
+      val () = checkDecode "ESC[1;2A Shift-Up then x" (ESC ^ "[1;2Ax", [Up, Char #"x"], "")
+      val () = checkDecode "ESC[3;5~ Ctrl-Delete" (ESC ^ "[3;5~", [Delete], "")
+      val () = checkDecode "ESC[[A Linux F1" (ESC ^ "[[Ax", [Char #"x"], "")
+      val () = checkDecode "ESC[?1;2c device attributes" (ESC ^ "[?1;2cx", [Char #"x"], "")
+      val () = checkDecode "ESC[<0;10;5M SGR mouse" (ESC ^ "[<0;10;5Mx", [Char #"x"], "")
+      val () = checkDecode "ESC[2 q intermediate byte" (ESC ^ "[2 qx", [Char #"x"], "")
+      val () = checkDecode "ESC[5~ PageUp" (ESC ^ "[5~x", [Char #"x"], "")
+      val () = checkDecode "ESC[7$ rxvt Shift-Home" (ESC ^ "[7$x", [Char #"x"], "")
+      val () = checkDecode "ESCOP F1 (SS3)" (ESC ^ "OPx", [Char #"x"], "")
+      val () = checkDecode "ESC[1;5 is partial" (ESC ^ "[1;5", [], ESC ^ "[1;5")
+      val () = checkDecode "ESC[[ is partial" (ESC ^ "[[", [], ESC ^ "[[")
+      val () = checkDecode "ESC restarts a cut-off sequence"
+                 (ESC ^ "[1" ^ ESC ^ "[D", [Left], "")
+      val () = checkDecode "control byte cuts a sequence short" (ESC ^ "[1;\r", [Enter], "")
+
+      val () = checkDecode "ESC ESC[D Alt-Left" (ESC ^ ESC ^ "[D", [Left], "")
+      val () = checkDecode "ESC ESC OD Alt-Left (SS3)" (ESC ^ ESC ^ "OD", [Left], "")
+      val () = checkDecode "ESC ESC is partial" (ESC ^ ESC, [], ESC ^ ESC)
+      val () = checkDecode "Esc twice, then f"
+                 (ESC ^ ESC ^ "f", [Alt #"\027", Char #"f"], "")
+      val () = checkDecode "Esc twice, then Enter"
+                 (ESC ^ ESC ^ "\r", [Alt #"\027", Enter], "")
+      val () = checkDecode "Esc twice, then Left"
+                 (ESC ^ ESC ^ ESC ^ "[D", [Alt #"\027", Left], "")
+      val () = checkDecode "Esc twice, then UTF-8"
+                 (ESC ^ ESC ^ "\195\169", [Alt #"\027", Char #"\195", Char #"\169"], "")
+
+      val () = checkDecode "UTF-8 e-acute" ("\195\169", [Char #"\195", Char #"\169"], "")
+      val () = checkDecode "bytes 128 and 255" ("\128\255", [Char #"\128", Char #"\255"], "")
+      val () = checkDecode "ESC then UTF-8"
+                 (ESC ^ "\195\169", [Char #"\195", Char #"\169"], "")
+      val () = Harness.checkString "UTF-8 text reaches the buffer" ("caf\195\169",
+                 buffer (#1 (feed (base ()) (#1 (Readline.decode "caf\195\169")))))
+
+      (* Byte-wise feeding agrees with decoding the whole string. *)
+      fun bytewise str =
+        List.foldl (fn (c, (d, ks)) =>
+                      let val (d', k) = Readline.feed d c in (d', ks @ k) end)
+                   (Readline.decoder, []) (String.explode str)
+      val stream = "a" ^ ESC ^ "[1;5C" ^ ESC ^ ESC ^ "[D" ^ ESC ^ "[[Ab" ^ ESC ^ "[7$c" ^ ESC ^ ESC ^ "d"
+                   ^ ESC ^ "[1" ^ ESC ^ "OA" ^ ESC ^ "[?1;2c\195\169" ^ ESC ^ "[3"
+      val (ds, bk) = bytewise stream
+      val (wk, wr) = Readline.decode stream
+      val () = Harness.checkString "feed = decode, keys" (keysStr wk, keysStr bk)
+      val () = Harness.checkString "feed = decode, rest"
+                 (String.toString wr, String.toString (pending ds))
+
+      (* ---------------------------------------------------------------- *)
+      val () = Harness.section "Completion of an empty word"
+
+      val always = initWith {prompt = "> ", history = [],
+                             completer = fn _ => {replacement = "console",
+                                                  candidates = ["console"]}}
+      fun tab keys = buffer (#1 (feed always keys))
+      val () = Harness.checkString "after a space" ("echo console", tab (chars "echo " @ [Tab]))
+      val () = Harness.checkString "partial word" ("echo console", tab (chars "echo co" @ [Tab]))
+      val () = Harness.checkString "at the start of the line"
+                 ("consoleab", tab (chars "ab" @ [Home, Tab]))
+
+      (* ---------------------------------------------------------------- *)
+      val () = Harness.section "Reverse search: stepping back and leaving"
+
+      fun hist h = init {prompt = "> ", history = h}
+      fun checkKeys name (h, keys, expBuf, expAct) =
+        let val (st, a) = feed (hist h) keys
+        in Harness.checkString (name ^ " buffer") (expBuf, buffer st);
+           Harness.checkString (name ^ " action") (expAct, actStr a)
+        end
+      val a = Char #"a" and b = Char #"b"
+      val () = checkKeys "Backspace on an empty query"
+                 (["x"], [CtrlR, Backspace], "", "bell")
+      val () = checkKeys "Backspace restores the original line"
+                 (["xa"], chars "zz" @ [CtrlR, a, Backspace], "zz", "redraw")
+      val () = checkKeys "Backspace undoes a C-r step"
+                 (["ab1", "ab2"], [CtrlR, a, CtrlR, Backspace], "ab2", "redraw")
+      val () = checkKeys "Backspace after a failed character"
+                 (["ab1", "ab2"], [CtrlR, a, CtrlR, Char #"z", Backspace], "ab1", "redraw")
+      val () = checkKeys "longer query keeps the current match"
+                 (["ab1", "ab2"], [CtrlR, a, CtrlR, b], "ab1", "redraw")
+      val () = checkKeys "longer query moves to an older match"
+                 (["ab", "ac"], [CtrlR, a, b], "ab", "redraw")
+      val () = checkKeys "C-c still restores the line"
+                 (["ab1", "ab2"], chars "zz" @ [CtrlR, a, CtrlR, CtrlC], "zz", "redraw")
+      val () = checkKeys "Up goes on from the match"
+                 (["a1", "b", "c"], [CtrlR, a, Left, Up], "a1", "bell")
+      val () = checkKeys "Up from a later match"
+                 (["b", "a1", "c"], [CtrlR, a, Up], "b", "redraw")
+      val () = checkKeys "Down goes on from the match"
+                 (["a1", "b", "c"], [CtrlR, a, Left, Down], "b", "redraw")
+      val () = checkKeys "Down past the newest restores the draft"
+                 (["b", "a1"], chars "zz" @ [CtrlR, a, Left, Down], "zz", "redraw")
+      val () = checkKeys "draft survives Up, search, Down"
+                 (["b", "a1"], chars "zz" @ [Up, CtrlR, a, Left, Down], "zz", "redraw")
+      val () = checkKeys "leaving without a match keeps the line"
+                 (["b"], chars "zz" @ [CtrlR, Char #"q", Left, Up, Down], "zz", "redraw")
     in
       Harness.run ()
     end
